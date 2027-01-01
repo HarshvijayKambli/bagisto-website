@@ -1,0 +1,24 @@
+<?php
+
+namespace Webkul\CartRule\Listeners;
+
+use Webkul\CartRule\Helpers\CartRule;
+
+class Cart
+{
+    /**
+     * Create a new listener instance.
+     */
+    public function __construct(protected CartRule $cartRuleHelper) {}
+
+    /**
+     * Apply the valid cart rules to the cart.
+     *
+     * @param  \Webkul\Checkout\Contracts\Cart  $cart
+     * @return void
+     */
+    public function applyCartRules($cart)
+    {
+        $this->cartRuleHelper->collect($cart);
+    }
+}

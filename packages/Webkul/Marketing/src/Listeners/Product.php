@@ -1,0 +1,104 @@
+<?php
+
+namespace Webkul\Marketing\Listeners;
+
+use Illuminate\Support\Facades\Event;
+use Webkul\Marketing\Repositories\URLRewriteRepository;
+use Webkul\Product\Repositories\ProductRepository;
+
+class Product
+{
+    /**
+     * The status code of a permanent redirect.
+     *
+     * @var int
+     */
+    const PERMANENT_REDIRECT_CODE = 301;
+
+    /**
+     * Create a new listener instance.
+     */
+    public function __construct(
+        protected ProductRepository $productRepository,
+        protected URLRewriteRepository $urlRewriteRepository
+    ) {}
+
+    /**
+     * Before product is updated, drop the redirects away from its new url key, then redirect the old one to it.
+     *
+     * @param  int  $id
+     * @return void
+     */
+    public function beforeUpdate($id)
+    {
+        $currentURLKey = request()->input('url_key');
+
+        if (! $currentURLKey) {
+            return;
+        }
+
+        $product = $this->productRepository->find($id);
+
+        if ($currentURLKey === $product->url_key) {
+            return;
+        }
+
+        $this->deleteURLRewrites([
+            ['entity_type', 'IN', ['category', 'product']],
+            'request_path' => $currentURLKey,
+        ]);
+
+        if (empty($product->url_key)) {
+            return;
+        }
+
+        $this->deleteURLRewrites([
+            ['entity_type', 'IN', ['category', 'product']],
+            'target_path' => $product->url_key,
+        ]);
+
+        Event::dispatch('marketing.search_seo.url_rewrites.create.before');
+
+        $urlRewrite = $this->urlRewriteRepository->create([
+            'entity_type' => 'product',
+            'request_path' => $product->url_key,
+            'target_path' => $currentURLKey,
+            'locale' => core()->getRequestedLocaleCode(),
+            'redirect_type' => self::PERMANENT_REDIRECT_CODE,
+        ]);
+
+        Event::dispatch('marketing.search_seo.url_rewrites.create.after', $urlRewrite);
+    }
+
+    /**
+     * Before product is deleted.
+     *
+     * @param  int  $id
+     * @return void
+     */
+    public function beforeDelete($id)
+    {
+        $product = $this->productRepository->find($id);
+
+        $this->deleteURLRewrites([
+            'entity_type' => 'product',
+            'request_path' => $product->url_key,
+        ]);
+    }
+
+    /**
+     * Delete the url rewrites that match the conditions, firing the delete events around each one.
+     *
+     * @param  array<int|string, mixed>  $conditions
+     */
+    protected function deleteURLRewrites(array $conditions): void
+    {
+        foreach ($this->urlRewriteRepository->findWhere($conditions) as $urlRewrite) {
+            Event::dispatch('marketing.search_seo.url_rewrites.delete.before', $urlRewrite->id);
+
+            $this->urlRewriteRepository->delete($urlRewrite->id);
+
+            Event::dispatch('marketing.search_seo.url_rewrites.delete.after', $urlRewrite->id);
+        }
+    }
+}
